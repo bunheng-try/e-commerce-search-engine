@@ -7,7 +7,10 @@ import pandas as pd
 import streamlit as st
 
 from src.bot import ShopBot
-from src.config import RESULTS_JSON, TOP_K
+from src.config import RAG_RESULTS_JSON, RESULTS_JSON, TOP_K
+from src.dense import DenseIndex
+from src.llm import GenerationError, load_llm
+from src.rag import HybridRetriever, RagAssistant, citations
 from src.recommender import alternatives, compare, discount, recommend
 from src.search import Filters, SearchEngine
 
@@ -20,6 +23,11 @@ st.set_page_config(page_title="Product Search", page_icon=":material/search:", l
 @st.cache_resource(show_spinner="Loading the product index...")
 def load_engine() -> SearchEngine:
     return SearchEngine.load()
+
+
+@st.cache_resource(show_spinner="Loading the semantic index...")
+def load_retriever(_engine: SearchEngine) -> HybridRetriever:
+    return HybridRetriever(_engine, DenseIndex.load(_engine.products))
 
 
 def md(text: str) -> str:
@@ -172,7 +180,93 @@ def comparison_table(products: list[dict], differences_only: bool = False) -> No
     st.table(table.map(md).rename(columns=md, index=md))
 
 
+def answer_md(text: str) -> str:
+    """Generated answers may use lists and bold, but not formulas, images or links."""
+    return re.sub(r"([$<]|\](?=\())", r"\\\1", text)
+
+
+def rag_sources(message: dict, number: int) -> None:
+    hits, cited = message["hits"], message["cited"]
+    shown = cited or ([] if message["answer"] else range(1, min(len(hits), TOP_K) + 1))
+    shown = list(shown)
+    for start in range(0, len(shown), TOP_K):
+        for column, n in zip(st.columns(TOP_K), shown[start:start + TOP_K]):
+            with column:
+                card(hits[n - 1].product, f"rag{number}", f"Source {n}", hits[n - 1].note)
+    if hits:
+        with st.expander(f"How these {len(hits)} products were found"):
+            if message["standalone"] != message["question"]:
+                st.caption(f"Searched for: {md(message['standalone'])}")
+            st.dataframe(pd.DataFrame([{
+                "Source": n, "Product": h.product["title"], "Price": usd(h.product["price"]),
+                "Keyword rank": h.bm25_rank, "Meaning rank": h.dense_rank,
+                "Cited": n in cited} for n, h in enumerate(hits, 1)]), hide_index=True, width="stretch")
+
+
+def rag_chat(engine: SearchEngine) -> None:
+    try:
+        retriever = load_retriever(engine)
+    except (FileNotFoundError, ValueError) as error:
+        st.warning("The semantic index has not been built. Run `python -m src.dense`, then reload this page."
+                   if isinstance(error, FileNotFoundError) else str(error))
+        return
+    if "rag" not in st.session_state:
+        try:
+            llm, st.session_state.rag_problem = load_llm(), ""
+        except GenerationError as problem:
+            llm, st.session_state.rag_problem = None, str(problem)
+        st.session_state.rag = RagAssistant(retriever, llm)
+        st.session_state.rag_chat = []
+    assistant, chat = st.session_state.rag, st.session_state.rag_chat
+    if assistant.llm is None:
+        st.info(f"Written answers are off. {md(st.session_state.rag_problem)} "
+                "You still get the matching products. Restart the app after you change the file.")
+    else:
+        st.caption("Answers are written by an AI from the products it cites. Check important details on the product page.")
+    question = st.chat_input("Describe what you need, for example: warm clothes for cold weather", key="rag_input")
+    for number, message in enumerate(chat):
+        with st.chat_message("user"):
+            st.markdown(md(message["question"]))
+        with st.chat_message("assistant"):
+            if message["error"]:
+                st.warning(md(message["error"]) + " These are the closest products.")
+            elif message["answer"]:
+                st.markdown(answer_md(message["answer"]))
+            else:
+                st.markdown("These are the closest products." if message["hits"] else "I found no matching product.")
+            rag_sources(message, number)
+    if not question or not question.strip():
+        return
+    with st.chat_message("user"):
+        st.markdown(md(question))
+    with st.chat_message("assistant"):
+        with st.spinner("Searching the catalogue..."):
+            turn = assistant.retrieve(question)
+        error = ""
+        if assistant.llm is not None:
+            slot, text = st.empty(), ""
+            slot.caption(f"Reading {len(turn.hits)} products...")
+            try:
+                for piece in assistant.generate(turn):
+                    text += piece
+                    slot.markdown(answer_md(text))
+            except GenerationError as failure:
+                error, turn.answer = str(failure), ""
+    chat.append({"question": question, "standalone": turn.standalone, "hits": turn.hits, "answer": turn.answer,
+                 "cited": citations(turn.answer, turn.hits), "error": error})
+    st.rerun()
+
+
 def ask_tab(engine: SearchEngine) -> None:
+    mode = st.segmented_control("Answered by", ["AI with sources (RAG)", "Fixed rules"],
+                                default="AI with sources (RAG)", required=True)
+    if mode == "Fixed rules":
+        rules_chat(engine)
+    else:
+        rag_chat(engine)
+
+
+def rules_chat(engine: SearchEngine) -> None:
     st.caption("A rule-based assistant. It answers only from the catalogue and does not use an AI model.")
     if "bot" not in st.session_state:
         st.session_state.bot = ShopBot(engine)
@@ -213,7 +307,20 @@ def comparison_section(engine: SearchEngine) -> None:
         comparison_table(products, st.toggle("Show differences only"))
 
 
+def rag_evaluation() -> None:
+    results = json.loads(RAG_RESULTS_JSON.read_text(encoding="utf-8"))
+    st.subheader("Retrieval for AI answers")
+    st.caption("Keyword search (BM25), meaning search (embeddings) and both combined, on held-out test queries.")
+    for column, (kind, title) in zip(st.columns(2), (("natural", "Questions in everyday words"),
+                                                     ("keyword", "Product keywords"))):
+        with column:
+            st.markdown(f"**{title}** ({results[kind]['queries']} queries)")
+            st.table(pd.DataFrame(results[kind]["systems"]).T.map("{:.3f}".format))
+
+
 def evaluation_tab() -> None:
+    if RAG_RESULTS_JSON.exists():
+        rag_evaluation()
     if not RESULTS_JSON.exists():
         st.info("Run `python -m src.evaluate` to create the evaluation results.")
         return

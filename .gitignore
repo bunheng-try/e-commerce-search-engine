@@ -2,3 +2,6 @@
 __pycache__/
 .pytest_cache/
 data/index.json
+data/embedder/
+data/embeddings.npz
+.env

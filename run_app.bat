@@ -8,6 +8,7 @@ if not exist ".venv\Scripts\python.exe" (
 )
 if not exist "data\products_clean.json" (".venv\Scripts\python.exe" -m src.preprocess || goto :error)
 if not exist "data\index.json" (".venv\Scripts\python.exe" -m src.indexer || goto :error)
+if not exist "data\embeddings.npz" (".venv\Scripts\python.exe" -m src.dense || goto :error)
 ".venv\Scripts\python.exe" -m streamlit run app.py
 goto :eof
 :error

@@ -1,0 +1,166 @@
+{
+ "model": "minishlab/potion-retrieval-32M",
+ "context size": 8,
+ "coverage power": 3,
+ "split": "test",
+ "natural": {
+  "queries": 12,
+  "systems": {
+   "BM25": {
+    "P@5": 0.3333,
+    "P@10": 0.325,
+    "MRR": 0.4157,
+    "NDCG@10": 0.3203
+   },
+   "Embeddings": {
+    "P@5": 0.3667,
+    "P@10": 0.3917,
+    "MRR": 0.4756,
+    "NDCG@10": 0.3846
+   },
+   "Hybrid (RRF)": {
+    "P@5": 0.4,
+    "P@10": 0.4,
+    "MRR": 0.5524,
+    "NDCG@10": 0.4055
+   }
+  },
+  "per query NDCG@10": {
+   "boots a woman can wear in the rain or snow": {
+    "BM25": 0.453,
+    "Embeddings": 1.0,
+    "Hybrid (RRF)": 1.0
+   },
+   "protect the back of my phone if I drop it": {
+    "BM25": 0.852,
+    "Embeddings": 0.0,
+    "Hybrid (RRF)": 0.11
+   },
+   "listen to songs privately on the bus": {
+    "BM25": 0.0,
+    "Embeddings": 0.0,
+    "Hybrid (RRF)": 0.0
+   },
+   "something to tell the time on my wrist": {
+    "BM25": 1.0,
+    "Embeddings": 1.0,
+    "Hybrid (RRF)": 1.0
+   },
+   "comfortable open footwear for a man to wear at home": {
+    "BM25": 0.0,
+    "Embeddings": 0.0,
+    "Hybrid (RRF)": 0.064
+   },
+   "long trousers in denim for guys": {
+    "BM25": 0.0,
+    "Embeddings": 0.447,
+    "Hybrid (RRF)": 0.372
+   },
+   "hat for a man to block the sun": {
+    "BM25": 0.0,
+    "Embeddings": 0.312,
+    "Hybrid (RRF)": 0.312
+   },
+   "touchscreen slate for reading and films": {
+    "BM25": 0.0,
+    "Embeddings": 0.064,
+    "Hybrid (RRF)": 0.0
+   },
+   "frock for a little girl's birthday": {
+    "BM25": 0.574,
+    "Embeddings": 0.502,
+    "Hybrid (RRF)": 0.59
+   },
+   "smartphone with a battery that lasts long": {
+    "BM25": 0.584,
+    "Embeddings": 0.227,
+    "Hybrid (RRF)": 0.786
+   },
+   "pullover for a gentleman in winter": {
+    "BM25": 0.161,
+    "Embeddings": 0.064,
+    "Hybrid (RRF)": 0.0
+   },
+   "stylish shoes with a high heel for a party": {
+    "BM25": 0.22,
+    "Embeddings": 1.0,
+    "Hybrid (RRF)": 0.632
+   }
+  }
+ },
+ "keyword": {
+  "queries": 10,
+  "systems": {
+   "BM25": {
+    "P@5": 0.94,
+    "P@10": 0.91,
+    "MRR": 1.0,
+    "NDCG@10": 0.9445
+   },
+   "Embeddings": {
+    "P@5": 0.78,
+    "P@10": 0.78,
+    "MRR": 0.9,
+    "NDCG@10": 0.8258
+   },
+   "Hybrid (RRF)": {
+    "P@5": 0.92,
+    "P@10": 0.9,
+    "MRR": 0.95,
+    "NDCG@10": 0.9251
+   }
+  },
+  "per query NDCG@10": {
+   "tp-link router": {
+    "BM25": 1.0,
+    "Embeddings": 0.842,
+    "Hybrid (RRF)": 1.0
+   },
+   "asus laptop i7": {
+    "BM25": 1.0,
+    "Embeddings": 0.954,
+    "Hybrid (RRF)": 1.0
+   },
+   "women kurti": {
+    "BM25": 1.0,
+    "Embeddings": 1.0,
+    "Hybrid (RRF)": 1.0
+   },
+   "men polo t-shirt": {
+    "BM25": 1.0,
+    "Embeddings": 1.0,
+    "Hybrid (RRF)": 1.0
+   },
+   "google pixel phone": {
+    "BM25": 1.0,
+    "Embeddings": 0.861,
+    "Hybrid (RRF)": 1.0
+   },
+   "samsung tablet": {
+    "BM25": 1.0,
+    "Embeddings": 1.0,
+    "Hybrid (RRF)": 1.0
+   },
+   "women loafers": {
+    "BM25": 1.0,
+    "Embeddings": 1.0,
+    "Hybrid (RRF)": 1.0
+   },
+   "hp laptop charger": {
+    "BM25": 0.617,
+    "Embeddings": 0.154,
+    "Hybrid (RRF)": 0.494
+   },
+   "digital watch for boys": {
+    "BM25": 1.0,
+    "Embeddings": 0.951,
+    "Hybrid (RRF)": 1.0
+   },
+   "men running shoes": {
+    "BM25": 0.828,
+    "Embeddings": 0.496,
+    "Hybrid (RRF)": 0.756
+   }
+  }
+ }
+}
