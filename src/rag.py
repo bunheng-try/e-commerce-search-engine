@@ -15,11 +15,11 @@ from xml.sax.saxutils import escape, quoteattr
 import numpy as np
 
 from .bot import ShopBot
-from .config import CANDIDATES, CONTEXT_SIZE, COVERAGE_POWER, HISTORY_TURNS, RRF_K
+from .config import CANDIDATES, CONTEXT_SIZE, COVERAGE_POWER, HISTORY_TURNS, RRF_K, TOP_K
 from .dense import DenseIndex
 from .llm import GenerationError
 from .price import parse_price_limits
-from .recommender import recommend
+from .recommender import alternatives, recommend
 from .search import Filters, SearchEngine
 
 SYSTEM = """You are the shopping assistant of a product catalogue: electronics, footwear and clothing.
@@ -179,6 +179,33 @@ def citations(answer: str, hits: list[Hit]) -> list[int]:
     """Numbers cited in the answer that exist, in order of first use."""
     numbers = (int(n) for group in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", answer) for n in group.split(","))
     return [n for n in dict.fromkeys(numbers) if 1 <= n <= len(hits)]
+
+
+def suggestions(engine: SearchEngine, question: str, hits: list[Hit],
+                shown: list[int]) -> tuple[dict[str, dict], list[dict]]:
+    """Recommended options and alternatives for the products shown with an answer.
+
+    They are compared with every product that matches all the words, as in normal
+    search. If those are another kind of product ("orange iphone" matches a cable),
+    or there are none, the retrieved products of the right kind are used, and
+    after that the shown products, whatever their kind.
+    """
+    if not shown:
+        return {}, []
+    first = hits[shown[0] - 1].product
+    response = engine.search(ShopBot.topic(question) or question, top_k=None)
+    pool = engine.matching(response)
+    if len(pool) < 2 or pool[0]["category"] != first["category"]:
+        pool = [h.product for h in hits if h.product["category"] == first["category"]]
+    picks = recommend([], pool) if len(pool) > 1 else {}
+    if not picks and len(shown) > 1:
+        pool = [hits[n - 1].product for n in shown]
+        picks = {kind: {**pick, "reason": pick["reason"].replace(f"matching products in {pool[0]['category']}",
+                                                                 "products in this answer")}
+                 for kind, pick in recommend([], pool).items()}
+    allowed = [p for p in engine.products if response["filters"].accepts(p)]
+    others = alternatives(first, allowed, {hits[n - 1].product["product_id"] for n in shown}, TOP_K)
+    return picks, others
 
 
 # --- assistant ---------------------------------------------------------------

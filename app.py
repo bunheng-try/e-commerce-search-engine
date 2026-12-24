@@ -6,11 +6,10 @@ import time
 import pandas as pd
 import streamlit as st
 
-from src.bot import ShopBot
 from src.config import RAG_RESULTS_JSON, RESULTS_JSON, TOP_K
 from src.dense import DenseIndex
 from src.llm import GenerationError, load_llm
-from src.rag import HybridRetriever, RagAssistant, citations
+from src.rag import HybridRetriever, RagAssistant, citations, suggestions
 from src.recommender import alternatives, compare, discount, recommend
 from src.search import Filters, SearchEngine
 
@@ -154,21 +153,25 @@ def search_results(engine: SearchEngine, filters: Filters, fix: bool) -> None:
         with column:
             card(product, "result")
 
-    st.subheader("Recommended options")
-    picks = recommend(ranked, engine.matching(response))
-    labels = {"cheapest": "Cheapest", "best_specs": "Best specifications", "best_value": "Best value for money"}
-    for column, (kind, label) in zip(st.columns(3), labels.items()):
-        with column:
-            card(picks[kind]["product"], "pick", label, picks[kind]["reason"])
-
     allowed = [p for p in engine.products if response["filters"].accepts(p)]
     others = alternatives(top[0], allowed, {p["product_id"] for p in top}, limit=TOP_K)
+    more_products(recommend(ranked, engine.matching(response)), others, top[0], "")
+
+
+def more_products(picks: dict[str, dict], others: list[dict], first: dict, where: str) -> None:
+    """Recommended options and alternatives, the same in the Search and Ask tabs."""
+    if picks:
+        st.subheader("Recommended options", anchor=False)
+        labels = {"cheapest": "Cheapest", "best_specs": "Best specifications", "best_value": "Best value for money"}
+        for column, (kind, label) in zip(st.columns(3), labels.items()):
+            with column:
+                card(picks[kind]["product"], f"{where}pick", label, picks[kind]["reason"])
     if others:
-        st.subheader("Alternatives")
-        st.caption(f"Similar to the top result, {md(top[0]['title'])}")
+        st.subheader("Alternatives", anchor=False)
+        st.caption(f"Similar to the first product, {md(first['title'])}")
         for column, product in zip(st.columns(TOP_K), others):
             with column:
-                card(product, "alternative")
+                card(product, f"{where}alternative")
 
 
 def comparison_table(products: list[dict], differences_only: bool = False) -> None:
@@ -186,13 +189,13 @@ def answer_md(text: str) -> str:
 
 
 def rag_sources(message: dict, number: int) -> None:
-    hits, cited = message["hits"], message["cited"]
-    shown = cited or ([] if message["answer"] else range(1, min(len(hits), TOP_K) + 1))
-    shown = list(shown)
+    hits, shown = message["hits"], message["shown"]
     for start in range(0, len(shown), TOP_K):
         for column, n in zip(st.columns(TOP_K), shown[start:start + TOP_K]):
             with column:
                 card(hits[n - 1].product, f"rag{number}", f"Source {n}", hits[n - 1].note)
+    if shown:
+        more_products(message["picks"], message["others"], hits[shown[0] - 1].product, f"rag{number}-")
     if hits:
         with st.expander(f"How these {len(hits)} products were found"):
             if message["standalone"] != message["question"]:
@@ -200,10 +203,10 @@ def rag_sources(message: dict, number: int) -> None:
             st.dataframe(pd.DataFrame([{
                 "Source": n, "Product": h.product["title"], "Price": usd(h.product["price"]),
                 "Keyword rank": h.bm25_rank, "Meaning rank": h.dense_rank,
-                "Cited": n in cited} for n, h in enumerate(hits, 1)]), hide_index=True, width="stretch")
+                "Cited": n in message["cited"]} for n, h in enumerate(hits, 1)]), hide_index=True, width="stretch")
 
 
-def rag_chat(engine: SearchEngine) -> None:
+def ask_tab(engine: SearchEngine) -> None:
     try:
         retriever = load_retriever(engine)
     except (FileNotFoundError, ValueError) as error:
@@ -252,42 +255,13 @@ def rag_chat(engine: SearchEngine) -> None:
                     slot.markdown(answer_md(text))
             except GenerationError as failure:
                 error, turn.answer = str(failure), ""
+    cited = citations(turn.answer, turn.hits)
+    # An answer that cites nothing found nothing suitable, so no products are shown with it.
+    shown = cited or ([] if turn.answer else list(range(1, min(len(turn.hits), TOP_K) + 1)))
+    picks, others = suggestions(engine, turn.standalone, turn.hits, shown)
     chat.append({"question": question, "standalone": turn.standalone, "hits": turn.hits, "answer": turn.answer,
-                 "cited": citations(turn.answer, turn.hits), "error": error})
+                 "cited": cited, "shown": shown, "picks": picks, "others": others, "error": error})
     st.rerun()
-
-
-def ask_tab(engine: SearchEngine) -> None:
-    mode = st.segmented_control("Answered by", ["AI with sources (RAG)", "Fixed rules"],
-                                default="AI with sources (RAG)", required=True)
-    if mode == "Fixed rules":
-        rules_chat(engine)
-    else:
-        rag_chat(engine)
-
-
-def rules_chat(engine: SearchEngine) -> None:
-    st.caption("A rule-based assistant. It answers only from the catalogue and does not use an AI model.")
-    if "bot" not in st.session_state:
-        st.session_state.bot = ShopBot(engine)
-        st.session_state.chat = [{"role": "assistant", "answer": st.session_state.bot.reply("help")}]
-    question = st.chat_input("Ask about products, for example: cheapest laptop with 16gb ram")
-    if question:
-        st.session_state.chat.append({"role": "user", "text": question})
-        st.session_state.chat.append({"role": "assistant", "answer": st.session_state.bot.reply(question)})
-    for number, message in enumerate(st.session_state.chat):
-        with st.chat_message(message["role"]):
-            if message["role"] == "user":
-                st.markdown(md(message["text"]))
-                continue
-            answer = message["answer"]
-            st.markdown("  \n".join(md(line) for line in answer.text.split("\n")))
-            if answer.compare:
-                comparison_table(answer.products)
-            elif answer.products:
-                for column, (position, product) in zip(st.columns(TOP_K), enumerate(answer.products, 1)):
-                    with column:
-                        card(product, f"chat{number}", f"Number {position}" if len(answer.products) > 1 else "")
 
 
 def comparison_section(engine: SearchEngine) -> None:

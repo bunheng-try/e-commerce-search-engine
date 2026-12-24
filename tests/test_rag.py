@@ -8,7 +8,7 @@ import pytest
 from src.dense import DenseIndex
 from src.indexer import InvertedIndex
 from src.llm import ClaudeLLM, GenerationError, OpenAICompatibleLLM, load_llm
-from src.rag import Hit, HybridRetriever, RagAssistant, citations, record
+from src.rag import Hit, HybridRetriever, RagAssistant, citations, record, suggestions
 from src.search import SearchEngine
 
 CONCEPTS = [{"running", "jogging", "shoes"}, {"router", "internet"}, {"laptop", "notebook"}, {"cable"}]
@@ -105,6 +105,27 @@ def test_saved_embeddings_must_match_the_products(retriever, tmp_path):
 def test_only_existing_sources_count_as_citations():
     hits = [Hit(p, 1.0) for p in PRODUCTS[:3]]
     assert citations("Take [2], or [1, 3]. Not [9] or [0]. Again [2].", hits) == [2, 1, 3]
+
+
+def test_suggestions_match_normal_search(retriever):
+    hits = retriever.retrieve("laptop")
+    picks, others = suggestions(retriever.engine, "laptop", hits, [1])
+    assert picks["cheapest"]["product"]["product_id"] == "cheap"
+    assert {hits[0].product["product_id"], others[0]["product_id"]} == {"cheap", "fast"}
+
+
+def test_suggestions_respect_the_price_limit_and_the_kind_of_product(retriever):
+    question = "notebook under $500"
+    picks, others = suggestions(retriever.engine, question, retriever.retrieve(question), [1])
+    assert picks == {} and others == []              # the only other laptop is too expensive
+    assert suggestions(retriever.engine, "router", retriever.retrieve("router"), []) == ({}, [])
+
+
+def test_suggestions_for_mixed_kinds_compare_the_shown_products(retriever):
+    hits = [Hit(PRODUCTS[0], 1.0), Hit(PRODUCTS[4], 1.0)]
+    picks, _ = suggestions(retriever.engine, "gift", hits, [1, 2])
+    assert picks["cheapest"]["product"]["product_id"] == "cable"
+    assert picks["cheapest"]["reason"] == "Lowest price among 2 products in this answer"
 
 
 def test_product_text_cannot_close_the_record():
